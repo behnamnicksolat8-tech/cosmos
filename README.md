@@ -1,14 +1,10 @@
 # جهان قابل مشاهده — ساخت APK
 
-## روش ۱: گیت‌هاب (بدون نصب چیزی روی کامپیوتر)
-۱. این پوشه را در یک ریپازیتوری جدید گیت‌هاب آپلود کنید.
-۲. وارد تب Actions شوید و Build APK را اجرا کنید (یا با push خودکار شروع می‌شود).
-۳. بعد از پایان کار، در صفحه‌ی همان اجرا بخش Artifacts را باز کنید و فایل cosmos-map-debug-apk را دانلود کنید. داخلش فایل .apk است.
+## ساخت با GitHub Actions
+در تب Actions، اجرای «Build APK» را دستی شروع کنید یا تغییری را push کنید. پس از پایان اجرا، artifact با نام `cosmos-debug-apk` را از همان اجرا دانلود کنید.
 
 ## روش ۲: اندروید استودیو
-۱. پوشه را در Android Studio با Open باز کنید.
-۲. منوی Build > Build Bundle(s) / APK(s) > Build APK(s) را بزنید.
-۳. فایل در app/build/outputs/apk/debug/ ساخته می‌شود.
+پوشه را در Android Studio باز کنید و از منوی Build > Build Bundle(s) / APK(s) > Build APK(s) استفاده کنید. فایل در `app/build/outputs/apk/debug/` ساخته می‌شود.
 
 ## نکته‌ها
 - برای نصب APK روی گوشی، گزینه‌ی «نصب از منابع ناشناس» را روشن کنید.

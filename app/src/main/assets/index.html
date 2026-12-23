@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>جهان قابل مشاهده</title>
+<style>
+:root{--fg:#e9eefb;--mute:#8c97b5;--accent:#7fd4ff;--warm:#ffcf8a;--panel:rgba(8,11,26,.86);--line:rgba(127,212,255,.28);color-scheme:dark}
+html,body{height:100%;margin:0;overflow:hidden;background:#000}
+body{color:var(--fg);font-family:Vazirmatn,Tahoma,"Noto Naskh Arabic","Noto Sans Arabic",sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));pointer-events:none}
+.top h1{margin:0;font-size:20px;font-weight:800;text-shadow:0 0 14px #000}
+.top p{margin:4px 0 0;font-size:11px;color:var(--mute);line-height:1.7;text-shadow:0 0 8px #000}
+.tools{margin-top:8px;display:flex;gap:8px;pointer-events:auto}
+button{font:inherit;color:var(--fg);background:rgba(8,11,26,.75);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:12px;cursor:pointer}
+.chips{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 66px);display:flex;gap:8px;overflow-x:auto;padding:0 max(12px,env(safe-area-inset-left,0px));scrollbar-width:none;pointer-events:auto;transition:opacity .3s}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto}
+.chip.on{background:var(--accent);color:#031020;border-color:var(--accent);font-weight:700}
+body.cardopen .chips{opacity:0;pointer-events:none}
+.card{position:fixed;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 10px);max-width:560px;margin:0 auto;max-height:50vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;box-sizing:border-box;transform:translateY(calc(100% + 40px));transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.card.open{transform:none}
+.card h2{margin:4px 0 8px;font-size:20px}
+.ctag{font-size:11px;color:var(--accent)}
+.dist{font-size:14px;font-weight:700;color:var(--warm);margin:6px 0;line-height:1.8}
+.meta{list-style:none;padding:0;margin:8px 0;font-size:12.5px;line-height:1.9;color:#cfd8ef}
+.meta b{color:var(--fg);font-weight:600}
+.desc{font-size:13px;line-height:1.9;margin:8px 0}
+.src{font-size:10.5px;color:var(--mute);margin:6px 0 10px}
+.acts{display:flex;gap:8px}
+.acts .go{background:var(--accent);color:#031020;border-color:var(--accent);font-weight:700}
+.hint{position:fixed;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 108px);text-align:center;font-size:11.5px;color:var(--mute);line-height:1.8;text-shadow:0 0 8px #000;pointer-events:none}
+.hint[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header class="top">
+  <h1>جهان قابل مشاهده</h1>
+  <p>منظومه‌ی خورشیدی در مرکز؛ مقیاس لگاریتمی، هر حلقه ده برابر دورتر است.<br>قطر قابل مشاهده ≈ ۹۳ میلیارد سال نوری · ≈ ۲ تریلیون کهکشان (تخمین) · بیش از ۶٬۰۰۰ سیاره‌ی فراخورشیدی تأییدشده</p>
+  <div class="tools">
+    <button id="snd">صدا: روشن</button>
+    <button id="reset">نمای کلی</button>
+  </div>
+</header>
+<nav class="chips" id="chips"></nav>
+<section id="card" class="card" aria-live="polite"></section>
+<div id="hint" class="hint">یک جرم را لمس کنید تا مشخصاتش نمایش داده شود؛ دوباره لمس کنید تا با کرمچاله سفر کنید. صدای سفر بین ۶۰ تا ۸۰ هرتز است و بلندگوی کوچک گوشی ممکن است آن را ضعیف پخش کند.</div>
+
+<script>
+(function(){
+"use strict";
+/* ===================== کمکی‌ها ===================== */
+const $ = s => document.querySelector(s);
+const DEG = Math.PI/180;
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const LOGR = ly => 2 + 0.5*Math.log10(ly+1);     // شعاع نمایشی (مقیاس لگاریتمی)
+const SHELL = LOGR(4.65e10);                      // کرانه‌ی کیهان قابل مشاهده
+const solarR = au => 0.25 + 0.3*Math.log10(1+au);
+const dirRaDec = (raH, dec, R) => {
+  const a = raH*15*DEG, d = dec*DEG;
+  return [R*Math.cos(d)*Math.cos(a), R*Math.sin(d), R*Math.cos(d)*Math.sin(a)];
+};
+const fa = (n, d=2) => Number(n).toLocaleString('fa-IR', {maximumFractionDigits:d});
+const fmtBig = n => {
+  if (n >= 1e9) return fa(n/1e9,1)+' میلیارد';
+  if (n >= 1e6) return fa(n/1e6,1)+' میلیون';
+  if (n >= 1e3) return fa(n/1e3,1)+' هزار';
+  return fa(n,2);
+};
+const fmtSci = n => { const e = Math.floor(Math.log10(n)); return fa(+(n/10**e).toFixed(2),2)+' × ۱۰^'+fa(e,0); };
+const vec = {
+  sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],
+  add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],
+  mul:(a,s)=>[a[0]*s,a[1]*s,a[2]*s],
+  dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+  cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+  norm:a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];},
+  len:a=>Math.hypot(a[0],a[1],a[2])
+};
+
+/* ===================== داده‌ها (تقریبی، بر پایه‌ی ناسا، ESA/Gaia، JWST و ESO) ===================== */
+const OBJ = [];
+const add = o => { if(o.ra!=null) o.p=dirRaDec(o.ra,o.dec,LOGR(o.ly)); OBJ.push(o); return o; };
+
+add({id:'sun',name:'خورشید',tag:'منظومه‌ی خورشیدی',grp:'solar',kind:'sun',au:0,ly:0,size:.24,rgb:'255,205,120',off:.35,p:[0,0,0],
+  type:'ستاره (کوتوله‌ی زرد G۲)',planets:'۸ سیاره + ۵ سیاره‌ی کوتوله',moons:'حدود ۳۰۰ قمر در کل منظومه',stars:'۱',gal:'کهکشان راه شیری (حدود ۱۰۰ تا ۴۰۰ میلیارد ستاره)',
+  sz:'قطر: حدود ۱٫۴ میلیون کیلومتر',
+  desc:'ستاره‌ی مرکزی منظومه‌ی ما؛ حدود ۴٫۶ میلیارد سال عمر دارد. ما در بازوی جبار کهکشان راه شیری، حدود ۲۶ هزار سال نوری از مرکز آن زندگی می‌کنیم.',src:'ناسا'});
+
+const solarPlanet = (id,name,au,size,rgb,moons,rKm,yr,a0,desc) => add({
+  id,name,tag:'منظومه‌ی خورشیدی',grp:'solar',kind:'planet',au,ly:au/63241,size,rgb,off:.12,a0,
+  R:solarR(au),spd:0.9/Math.sqrt(au),p:[0,0,0],type:'سیاره',stars:'۱ (خورشید)',gal:'راه شیری',moons,
+  sz:'شعاع: '+fa(rKm)+' کیلومتر · دوره‌ی مداری: '+fa(yr,2)+' سال',desc,src:'ناسا'});
+solarPlanet('mercury','عطارد',.39,.03,'183,169,154','۰',2440,.24,.4,'نزدیک‌ترین سیاره به خورشید؛ دمای سطح آن از حدود ۱۸۰- تا ۴۳۰ درجه‌ی سانتی‌گراد تغییر می‌کند.');
+solarPlanet('venus','زهره',.72,.045,'232,196,138','۰',6052,.62,1.5,'جوی غلیظ از کربن‌دی‌اکسید و دمای سطحی حدود ۴۶۰ درجه‌ی سانتی‌گراد؛ گلخانه‌ای با شدت بسیار.');
+solarPlanet('earth','زمین',1,.05,'95,184,255','۱',6371,1,2.4,'تنها جهانی که حیات در آن شناخته شده؛ خانه‌ی ما.');
+solarPlanet('mars','مریخ',1.52,.04,'217,100,58','۲',3390,1.88,3.6,'بیابانی سرد با قطب‌های یخی و آتشفشان‌های عظیم مانند المپوس مونز.');
+solarPlanet('jupiter','مشتری',5.2,.1,'224,181,140','حدود ۹۵',69911,11.86,4.9,'بزرگ‌ترین سیاره؛ جرمش حدود ۲٫۵ برابر مجموع جرم بقیه‌ی سیارات است.');
+solarPlanet('saturn','زحل',9.54,.09,'236,216,160','حدود ۲۷۴',58232,29.46,0.6,'حلقه‌های یخی درخشان؛ چگالی متوسطش کمتر از آب است.');
+solarPlanet('uranus','اورانوس',19.2,.065,'159,230,240','۲۸',25362,84,2.2,'غول یخی با محور چرخشی تقریباً ۹۸ درجه؛ تقریباً به پهلو می‌چرخد.');
+solarPlanet('neptune','نپتون',30.1,.063,'79,140,255','۱۶',24622,164.8,5.5,'دورترین سیاره‌ی شناخته‌شده؛ بادهایی تا حدود ۲۱۰۰ کیلومتر بر ساعت دارد.');
+add({id:'moon',name:'ماه',tag:'منظومه‌ی خورشیدی',grp:'solar',kind:'moon',au:.00257,ly:4.06e-8,size:.018,rgb:'220,220,220',off:.03,p:[0,0,0],
+  type:'قمر طبیعی زمین',planets:'—',moons:'—',stars:'۱ (خورشید)',gal:'راه شیری',sz:'شعاع: ۱۷۳۷ کیلومتر',
+  desc:'قمر طبیعی زمین؛ نور آن حدود ۱٫۲۸ ثانیه طول می‌کشد تا به ما برسد.',src:'ناسا'});
+
+const star = o => add(Object.assign({kind:'star',grp:'star',tag:'ستاره / سامانه',rgb:'255,255,255',size:.05,off:.25,src:'ناسا / Gaia DR3'},o));
+star({id:'proxima',name:'پروکسیما قنطورس',ra:14.5,dec:-62.68,ly:4.24,type:'کوتوله‌ی سرخ',planets:'۱ (پروکسیما b)',stars:'۱ (در سامانه‌ی آلفا قنطورس)',gal:'راه شیری',rgb:'255,150,100',
+  desc:'نزدیک‌ترین ستاره به خورشید؛ عضوی از سامانه‌ی سه‌گانه‌ی آلفا قنطورس. سیاره‌ی پروکسیما b در منطقه‌ی قابل زیست آن است.'});
+star({id:'alpha',name:'آلفا قنطورس',ra:14.66,dec:-60.83,ly:4.37,type:'سامانه‌ی سه‌ستاره‌ای',planets:'تأییدشده: ندارد (نامزدهایی هست)',stars:'۳',gal:'راه شیری',rgb:'255,225,160',
+  desc:'نزدیک‌ترین سامانه‌ی ستاره‌ای به ما؛ دو ستاره‌ی همانند خورشید و پروکسیما در مدار هم.'});
+star({id:'sirius',name:'شعرای یمانی',ra:6.75,dec:-16.72,ly:8.6,type:'ستاره‌ی دوتایی (A + کوتوله‌ی سفید B)',planets:'تأییدشده: ندارد',stars:'۲',gal:'راه شیری',rgb:'214,236,255',size:.07,
+  desc:'درخشان‌ترین ستاره‌ی آسمان شب زمین، پس از خورشید.'});
+star({id:'vega',name:'نسر واقع',ra:18.62,dec:38.78,ly:25,type:'ستاره‌ی جوان (A0) با دیسک غباری',planets:'تأییدشده: ندارد',stars:'۱',gal:'راه شیری',rgb:'207,228,255',size:.065,
+  desc:'ستاره‌ای پرشتاب و جوان؛ حدود ۱۲ هزار سال دیگر قطب آسمان خواهد بود.'});
+star({id:'betel',name:'منکب الجوزا',ra:5.92,dec:7.41,ly:550,type:'ابرغول سرخ',planets:'—',stars:'۱',gal:'راه شیری',rgb:'255,120,74',size:.1,
+  desc:'ابرغولی بسیار بزرگ در پایان عمرش؛ در آینده‌ای در مقیاس نجومی به ابرنواختر تبدیل می‌شود.'});
+star({id:'antares',name:'قلب العقرب',ra:16.49,dec:-26.43,ly:550,type:'ابرغول سرخ',planets:'—',stars:'۱ (با همراهی کوچک)',gal:'راه شیری',rgb:'255,106,58',size:.1,
+  desc:'ابرغول سرخی که صدها برابر بزرگ‌تر از خورشید است.'});
+star({id:'pleiades',name:'خوشه‌ی پروین',ra:3.79,dec:24.12,ly:444,type:'خوشه‌ی باز جوان',planets:'—',stars:'حدود ۱۰۰۰',gal:'راه شیری',rgb:'184,216,255',size:.16,
+  desc:'خوشه‌ای جوان با هزاران ستاره؛ با چشم غیرمسلح معمولاً شش تا هفت ستاره دیده می‌شود.'});
+star({id:'orion',name:'سحابی جبار (M42)',ra:5.59,dec:-5.39,ly:1344,type:'سحابی گسیلی و زادگاه ستاره',planets:'—',stars:'صدها ستاره‌ی نوزاد',gal:'راه شیری',rgb:'255,154,208',size:.26,off:.6,
+  desc:'ابر گازی درخشانی که محل زایش صدها ستاره‌ی نوزاد است.'});
+star({id:'trappist',name:'TRAPPIST-1',ra:23.1,dec:-5.04,ly:39.6,type:'کوتوله‌ی فوق‌سرد (M8)',planets:'۷ سیاره‌ی سنگی (b تا h)',stars:'۱',gal:'راه شیری',rgb:'255,138,90',
+  desc:'سامانه‌ای فشرده با ۷ سیاره‌ی سنگی تقریباً هم‌اندازه‌ی زمین؛ سه تا از آن‌ها در منطقه‌ی قابل زیست قرار دارند.'});
+star({id:'kepler90',name:'Kepler-90',ra:19.1,dec:49.9,ly:2545,type:'ستاره‌ی شبیه خورشید',planets:'۸ سیاره',stars:'۱',gal:'راه شیری',rgb:'255,230,184',
+  desc:'نخستین سامانه‌ای که شمار سیاراتش با منظومه‌ی خورشیدی برابر شد (هشت سیاره).'});
+star({id:'kepler452',name:'Kepler-452',ra:19.73,dec:44.27,ly:1402,type:'ستاره‌ی شبیه خورشید (G2)',planets:'حدود ۵ سیاره (از جمله Kepler-452b)',stars:'۱',gal:'راه شیری',rgb:'255,234,176',
+  desc:'Kepler-452b، سیاره‌ای نزدیک به زمین در منطقه‌ی قابل زیست یک ستاره‌ی شبیه خورشید.'});
+star({id:'sgra',name:'کمان‌انداز A*',ra:17.76,dec:-29.0,ly:26000,grp:'cosmic',tag:'کیهان دور',rgb:'255,176,112',size:.13,off:.8,
+  type:'سیاه‌چاله‌ی ابرپرجرم',planets:'—',stars:'—',gal:'مرکز کهکشان راه شیری',sz:'جرم: حدود ۴ میلیون برابر خورشید',
+  desc:'سیاه‌چاله‌ی مرکز راه شیری. تصویر آن را تلسکوپ افق رویداد در سال ۲۰۲۲ منتشر کرد.'});
+
+const galaxy = o => star(Object.assign({kind:'galaxy',grp:'galaxy',tag:'کهکشان',size:.2,off:.8,type:'کهکشان',planets:'—',stars:'—',sz:'',rgb:'215,184,255'},o));
+galaxy({id:'lmc',name:'ابر ماژلانی بزرگ',ra:5.39,dec:-69.76,ly:163000,rgb:'160,216,255',desc:'کهکشان کوتوله‌ی همراه راه شیری؛ ده‌ها میلیارد ستاره (تخمینی).',gal:'گروه محلی',stars:'ده‌ها میلیارد (تخمینی)'});
+galaxy({id:'m33',name:'کهکشان مثلث (M33)',ra:1.56,dec:30.66,ly:2.73e6,desc:'کهکشان مارپیچی و یکی از اعضای گروه محلی.',gal:'گروه محلی',stars:'حدود ۴۰ میلیارد (تخمینی)',size:.22});
+galaxy({id:'m31',name:'کهکشان آندرومدا (M31)',ra:0.712,dec:41.27,ly:2.54e6,size:.3,desc:'نزدیک‌ترین کهکشان مارپیچی بزرگ به ما؛ حدود ۴ تا ۵ میلیارد سال دیگر با راه شیری برخورد خواهد کرد.',gal:'گروه محلی',stars:'حدود یک تریلیون (تخمینی)'});
+galaxy({id:'virgo',name:'خوشه‌ی کهکشانی باکره',ra:12.5,dec:12.4,ly:5.38e7,tag:'خوشه‌ی کهکشانی',size:.36,off:1.2,type:'خوشه‌ی کهکشانی',galaxies:'حدود ۱٬۳۰۰ تا ۲٬۰۰۰ کهکشان',gal:'خوشه‌ی باکره',rgb:'224,200,255',
+  desc:'خوشه‌ای پرجمعیت که گروه محلی ما به سمت آن حرکت می‌کند.'});
+galaxy({id:'coma',name:'خوشه‌ی کهکشانی گیسوی برنیکه',ra:12.99,dec:27.98,ly:3.2e8,tag:'خوشه‌ی کهکشانی',size:.34,off:1.2,type:'خوشه‌ی کهکشانی',galaxies:'حدود ۱٬۰۰۰ تا ۳٬۰۰۰ کهکشان',gal:'خوشه‌ی گیسو',rgb:'224,200,255',
+  desc:'خوشه‌ای بسیار پرجرم که فریتس زویکی در سال ۱۹۳۳ در آن ماده‌ی تاریک را پیشنهاد کرد.'});
+star({id:'gnz11',name:'GN-z11 (JWST)',ra:12.61,dec:62.24,ly:1.34e10,kind:'galaxy',grp:'cosmic',tag:'کیهان دور',rgb:'255,154,200',size:.16,off:1,
+  type:'کهکشان دوران کودکی جهان',planets:'—',stars:'—',gal:'کهکشان',sz:'سرخ‌جابه‌جایی z ≈ ۱۰٫۹',
+  desc:'نوری که امروز می‌بینیم حدود ۱۳٫۴ میلیارد سال پیش ساطع شده؛ زمانی که جهان حدود ۳ درصد عمر کنونی‌اش را داشت.',src:'JWST'});
+star({id:'jades',name:'JADES-GS-z14-0 (JWST)',ra:3.54,dec:-27.85,ly:1.35e10,kind:'galaxy',grp:'cosmic',tag:'کیهان دور',rgb:'255,184,224',size:.16,off:1,
+  type:'یکی از دورترین کهکشان‌های تأییدشده',planets:'—',stars:'—',gal:'کهکشان',sz:'سرخ‌جابه‌جایی z ≈ ۱۴٫۳',
+  desc:'حدود ۲۹۰ میلیون سال پس از مهبانگ؛ از رکوردداران دوربین فروسرخ جیمز وب.',src:'JWST / JADES'});
+
+/* ===================== کش‌های تصویری ===================== */
+const spriteCache = {};
+function glowSprite(rgb, hard){
+  const key = rgb+'|'+hard; if(spriteCache[key]) return spriteCache[key];
+  const c=document.createElement('canvas'); c.width=c.height=128;
+  const x=c.getContext('2d'); const g=x.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0,`rgba(${rgb},1)`);
+  g.addColorStop(hard?0.12:0.16,`rgba(${rgb},.9)`);
+  g.addColorStop(.42,`rgba(${rgb},.18)`);
+  g.addColorStop(1,`rgba(${rgb},0)`);
+  x.fillStyle=g; x.fillRect(0,0,128,128);
+  return (spriteCache[key]=c);
+}
+const bgCanvas=document.createElement('canvas');
+function buildBackdrop(){
+  bgCanvas.width=Math.floor(W*DPR); bgCanvas.height=Math.floor(H*DPR);
+  const b=bgCanvas.getContext('2d'); b.setTransform(DPR,0,0,DPR,0,0);
+  const g=b.createRadialGradient(W*.55,H*.45,0,W*.5,H*.5,Math.max(W,H)*.75);
+  g.addColorStop(0,'#101634'); g.addColorStop(.45,'#070a18'); g.addColorStop(1,'#000003');
+  b.fillStyle=g; b.fillRect(0,0,W,H);
+}
+
+/* ===================== ساخت صحنه (داده‌های ثابت) ===================== */
+const N_FIELD=4200;
+const field=[];          // ستاره‌ها و کهکشان‌های دور
+const clouds=[];         // ابرهای گازی رنگی (شبیه تصاویر جیمز وب)
+const bandStars=[];      // نوار کهکشانی
+let ALLSTARS=[];
+(function buildField(){
+  const palette=['255,255,255','190,220,255','255,230,190','220,200,255'];
+  for(let i=0;i<N_FIELD;i++){
+    const ly=10**(Math.random()*10.7), R=LOGR(ly);
+    const d=dirRaDec(Math.random()*24, Math.asin(2*Math.random()-1)/DEG, R);
+    field.push({p:d, c:palette[(Math.random()*palette.length)|0], b:Math.random(), spike:Math.random()<.02});
+  }
+  const pole=dirRaDec(12.85,27.13,1); let guard=0;
+  while(bandStars.length<900 && guard++<200000){
+    const dir=dirRaDec(Math.random()*24, Math.asin(2*Math.random()-1)/DEG, 1);
+    const lat=Math.asin(clamp(vec.dot(dir,pole),-1,1));
+    if(Math.abs(lat)<7*DEG){ bandStars.push({p:vec.mul(dir,2.3+Math.random()*.9),c:'255,240,215',b:Math.random()}); }
+  }
+  ALLSTARS=field.concat(bandStars);
+  const cols=[[255,140,70],[60,190,200],[200,80,180],[70,110,255],[255,190,90]];
+  for(let i=0;i<70;i++){
+    const R=2.6+Math.random()*3.8;
+    const d=dirRaDec(Math.random()*24, Math.asin(2*Math.random()-1)/DEG, R);
+    const c=cols[i%cols.length];
+    clouds.push({p:d,rgb:c.join(','),s:1.2+Math.random()*2.6,a:.10+Math.random()*.14});
+  }
+})();
+
+const SHELLS=[[10,'۱۰ سال نوری'],[1e3,'۱ هزار سال نوری'],[1e6,'۱ میلیون سال نوری'],[1e9,'۱ میلیارد سال نوری']];
+
+/* ===================== دوربین ===================== */
+const view={yaw:.7,pitch:.3,dist:15,tgt:[0,0,0]};
+const MINZ=.35, MAXZ=24, FOV=55*DEG;
+let followObj=null, selected=null, filter='all';
+let W=innerWidth, H=innerHeight, DPR=1, F=1;
+const camState={pos:[0,0,0],f:[0,0,1],r:[1,0,0],u:[0,1,0],override:null};
+
+function setBasis(f){
+  let r=vec.cross(f,[0,1,0]); if(vec.len(r)<1e-4) r=[1,0,0]; r=vec.norm(r);
+  camState.f=f; camState.r=r; camState.u=vec.cross(r,f);
+}
+function updateCamera(){
+  if(camState.override){
+    const o=camState.override; camState.pos=o.pos; setBasis(vec.norm(vec.sub(o.look,o.pos))); return;
+  }
+  const p=view.pitch, y=view.yaw, d=view.dist;
+  camState.pos=[view.tgt[0]+d*Math.cos(p)*Math.sin(y), view.tgt[1]+d*Math.sin(p), view.tgt[2]+d*Math.cos(p)*Math.cos(y)];
+  setBasis(vec.norm(vec.sub(view.tgt,camState.pos)));
+}
+function project(p){
+  const d=vec.sub(p,camState.pos);
+  const z=vec.dot(d,camState.f); if(z<.05) return null;
+  const x=vec.dot(d,camState.r), y=vec.dot(d,camState.u);
+  return {x:W/2 + x*F/z, y:H/2 - y*F/z, z:z};
+}
+function resize(){
+  W=innerWidth; H=innerHeight; DPR=Math.min(window.devicePixelRatio||1,2);
+  const cvEl=$('#c'); cvEl.width=Math.floor(W*DPR); cvEl.height=Math.floor(H*DPR);
+  F=(H/2)/Math.tan(FOV/2);
+  buildBackdrop();
+}
+window.addEventListener('resize', resize);
+
+/* ===================== ترسیم ===================== */
+const cv=$('#c'), ctx=cv.getContext('2d');
+let screenObjs=[];
+function drawBackground(){ ctx.setTransform(DPR,0,0,DPR,0,0); ctx.drawImage(bgCanvas,0,0,W,H); }
+
+function drawClouds(T){
+  ctx.globalCompositeOperation='lighter';
+  for(const c of clouds){
+    const s=project(c.p); if(!s) continue;
+    const size=c.s*F/s.z*1.6;
+    if(size<4) continue;
+    ctx.globalAlpha=c.a*(0.85+0.15*Math.sin(T*.3+c.s*7));
+    ctx.drawImage(glowSprite(c.rgb,false), s.x-size/2, s.y-size/2, size, size);
+  }
+  ctx.globalAlpha=1;
+}
+function drawStars(){
+  ctx.globalCompositeOperation='lighter';
+  for(const st of ALLSTARS){
+    const s=project(st.p); if(!s) continue;
+    const r=(0.35+st.b*0.75)*Math.min(1.0,14/s.z+0.25);
+    if(r<.3) continue;
+    ctx.fillStyle=`rgba(${st.c},${.35+st.b*.4})`;
+    ctx.beginPath(); ctx.arc(s.x,s.y,r,0,Math.PI*2); ctx.fill();
+    if(st.spike){
+      const L=r*9; ctx.strokeStyle=`rgba(${st.c},.5)`; ctx.lineWidth=.6;
+      ctx.beginPath(); ctx.moveTo(s.x-L,s.y); ctx.lineTo(s.x+L,s.y); ctx.moveTo(s.x,s.y-L); ctx.lineTo(s.x,s.y+L); ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation='source-over';
+}
+function meridianOrRing(pts,rgb,alpha){
+  ctx.beginPath(); let started=false;
+  for(const p of pts){
+    const s=project(p);
+    if(!s){ started=false; continue; }
+    if(!started){ ctx.moveTo(s.x,s.y); started=true; } else ctx.lineTo(s.x,s.y);
+  }
+  ctx.strokeStyle=`rgba(${rgb},${alpha})`; ctx.stroke();
+}
+function drawShellSphere(R,rgb,alpha){
+  for(let i=1;i<12;i++){
+    const phi=-Math.PI/2+i*Math.PI/12, pts=[];
+    for(let k=0;k<=72;k++){ const th=k/72*Math.PI*2; pts.push([R*Math.cos(phi)*Math.cos(th),R*Math.sin(phi),R*Math.cos(phi)*Math.sin(th)]); }
+    meridianOrRing(pts,rgb,alpha);
+  }
+  for(let j=0;j<18;j++){
+    const th=j*Math.PI/18, pts=[];
+    for(let k=0;k<=48;k++){ const phi=-Math.PI/2+k/48*Math.PI; pts.push([R*Math.cos(phi)*Math.cos(th),R*Math.sin(phi),R*Math.cos(phi)*Math.sin(th)]); }
+    meridianOrRing(pts,rgb,alpha);
+  }
+}
+function drawShells(){
+  ctx.lineWidth=1;
+  drawShellSphere(LOGR(10),'127,212,255',.06);
+  drawShellSphere(LOGR(1e3),'127,212,255',.05);
+  drawShellSphere(LOGR(1e6),'127,212,255',.05);
+  drawShellSphere(LOGR(1e9),'127,212,255',.04);
+  drawShellSphere(SHELL,'255,207,138',.14);
+}
+function drawOrbits(){
+  for(const o of OBJ){
+    if(o.kind!=='planet') continue;
+    const pts=[]; for(let k=0;k<=128;k++){ const a=k/128*Math.PI*2; pts.push([Math.cos(a)*o.R,0,Math.sin(a)*o.R]); }
+    meridianOrRing(pts,'127,212,255',.16);
+  }
+}
+function visible(o){ return filter==='all' || o.grp===filter; }
+function drawObjects(){
+  screenObjs=[];
+  const items=[];
+  for(const o of OBJ){
+    if(!visible(o)) continue;
+    const s=project(o.p); if(!s) continue;
+    items.push({o,s});
+  }
+  items.sort((a,b)=>b.s.z-a.s.z);
+  ctx.globalCompositeOperation='lighter';
+  for(const it of items){
+    const {o,s}=it;
+    const pxBase=o.size*F/s.z;
+    const isNeb=(o.type||'').indexOf('سحابی')>=0;
+    if(o.kind==='planet'||o.kind==='moon'||o.kind==='sun'){
+      const halo=Math.max(14, pxBase*(o.kind==='sun'?7:6));
+      ctx.globalAlpha=o.kind==='sun'?.9:.55;
+      ctx.drawImage(glowSprite(o.rgb,false), s.x-halo/2, s.y-halo/2, halo, halo);
+      ctx.globalAlpha=1;
+      if(o.kind!=='sun'){
+        const r=Math.max(2.2,pxBase*.5);
+        const g=ctx.createRadialGradient(s.x-r*.35,s.y-r*.35,r*.1,s.x,s.y,r);
+        g.addColorStop(0,'rgba(255,255,255,.95)');
+        g.addColorStop(.35,`rgba(${o.rgb},1)`);
+        g.addColorStop(1,`rgba(${o.rgb},.25)`);
+        ctx.fillStyle=g; ctx.beginPath(); ctx.arc(s.x,s.y,r,0,Math.PI*2); ctx.fill();
+      } else {
+        const r=Math.max(8,pxBase*.5);
+        const g=ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,r);
+        g.addColorStop(0,'#fffdf2'); g.addColorStop(.4,'rgba(255,205,120,1)'); g.addColorStop(1,'rgba(255,140,60,0)');
+        ctx.fillStyle=g; ctx.beginPath(); ctx.arc(s.x,s.y,r,0,Math.PI*2); ctx.fill();
+      }
+    } else if(o.kind==='galaxy'){
+      const len=Math.max(14,pxBase*5), wid=len*(o.id==='m31'||o.id==='m33'?.42:.6);
+      ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(o.rot||0.6); ctx.scale(1,wid/len);
+      ctx.globalAlpha=.85; ctx.drawImage(glowSprite(o.rgb,false), -len/2,-len/2,len,len);
+      ctx.restore(); ctx.globalAlpha=1;
+    } else {
+      const len=Math.max(10,pxBase*7);
+      ctx.globalAlpha=isNeb?.5:.9;
+      ctx.drawImage(glowSprite(o.rgb,true), s.x-len/2, s.y-len/2, len, len);
+      ctx.globalAlpha=1;
+      if(o.size>=.05 && !isNeb){
+        const L=Math.max(18,pxBase*16); ctx.strokeStyle=`rgba(${o.rgb},.55)`; ctx.lineWidth=1;
+        ctx.beginPath(); ctx.moveTo(s.x-L,s.y); ctx.lineTo(s.x+L,s.y); ctx.moveTo(s.x,s.y-L); ctx.lineTo(s.x,s.y+L); ctx.stroke();
+      }
+    }
+    screenObjs.push({o,x:s.x,y:s.y,z:s.z});
+  }
+  ctx.globalCompositeOperation='source-over';
+}
+function drawLabels(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.textAlign='center'; ctx.textBaseline='bottom';
+  const placed=[];
+  for(const s of screenObjs){
+    const o=s.o;
+    if((o.kind==='planet'||o.kind==='moon')&&view.dist>3.2&&o!==selected) continue;
+    if(o.kind==='sun'&&view.dist>6&&o!==selected) continue;
+    const sel=o===selected;
+    ctx.font=(sel?'800 14px ':'12px ')+'Vazirmatn,Tahoma,sans-serif';
+    const w=ctx.measureText(o.name).width+8, h=sel?20:16;
+    const x=s.x, y=s.y-8;
+    if(!sel && placed.some(b=>Math.abs(b.x-x)<(b.w+w)/2 && Math.abs(b.y-y)<h)) continue;
+    placed.push({x,y,w});
+    ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillText(o.name,x+1,y+1);
+    ctx.fillStyle=sel?'#ffffff':(o.kind==='planet'||o.kind==='moon'||o.kind==='sun'?'#ffd9a0':o.grp==='star'?'#bfe7ff':o.grp==='galaxy'?'#dccaff':'#ffc0d8');
+    ctx.fillText(o.name,x,y);
+  }
+  ctx.font='11px Vazirmatn,Tahoma,sans-serif'; ctx.fillStyle='rgba(255,207,138,.7)';
+  SHELLS.forEach(([ly,t],i)=>{
+    const s=project(dirRaDec(4+i*5,28,LOGR(ly))); if(!s) return;
+    ctx.fillText(t,s.x,s.y-6);
+  });
+}
+
+/* ===================== کرمچاله (سفر) ===================== */
+const UP=[0,1,0];
+function bez(P,t){
+  const a=(1-t)**3, b=3*(1-t)*(1-t)*t, c=3*(1-t)*t*t, d=t**3;
+  return [0,1,2].map(i=>a*P[0][i]+b*P[1][i]+c*P[2][i]+d*P[3][i]);
+}
+function bezTan(P,t){
+  const a=3*(1-t)*(1-t), b=6*(1-t)*t, c=3*t*t;
+  return vec.norm([0,1,2].map(i=>a*(P[1][i]-P[0][i])+b*(P[2][i]-P[1][i])+c*(P[3][i]-P[2][i])));
+}
+function drawTunnel(P,e,T){
+  const RINGS=38, SEG=48;
+  const rings=[];
+  for(let s=0;s<=RINGS;s++){
+    const t=clamp(e+s*0.012,0,1);
+    const c=bez(P,t), tan=bezTan(P,t);
+    const n1=vec.norm(vec.cross(tan,[.3,1,0]));
+    const n2=vec.cross(tan,n1);
+    const R=(0.55+0.5*(s/RINGS))*(1+0.12*Math.sin(s*.7-T*6));
+    const pts=[];
+    for(let k=0;k<SEG;k++){
+      const a=k/SEG*Math.PI*2;
+      const warp=1+0.18*Math.sin(3*a+T*4+s*.35);
+      const q=vec.add(c, vec.add(vec.mul(n1,Math.cos(a)*R*warp), vec.mul(n2,Math.sin(a)*R*warp)));
+      pts.push(project(q));
+    }
+    rings.push({pts,s});
+  }
+  ctx.globalCompositeOperation='lighter';
+  for(const r of rings){
+    const alpha=0.55*(1-r.s/RINGS)*0.9+0.05;
+    ctx.beginPath(); let st=false;
+    for(const q of r.pts){ if(!q){st=false;continue;} if(!st){ctx.moveTo(q.x,q.y);st=true;} else ctx.lineTo(q.x,q.y); }
+    ctx.closePath();
+    ctx.strokeStyle=`rgba(${r.s%3?'120,210,255':'200,240,255'},${alpha})`; ctx.lineWidth=1.3; ctx.stroke();
+  }
+  for(let k=0;k<SEG;k+=4){
+    ctx.beginPath(); let st=false;
+    for(const r of rings){
+      const q=r.pts[k]; if(!q){st=false;continue;}
+      if(!st){ctx.moveTo(q.x,q.y);st=true;} else ctx.lineTo(q.x,q.y);
+    }
+    ctx.strokeStyle='rgba(90,160,255,.22)'; ctx.lineWidth=.8; ctx.stroke();
+  }
+  ctx.globalCompositeOperation='source-over';
+}
+
+const travelState={active:false,P:null,t0:0,T:4.6,obj:null};
+let flash=0;
+function travel(o){
+  if(travelState.active) return;
+  select(null); hum(4.6);
+  const start=camState.pos.slice();
+  let back=vec.sub(start,o.p); if(vec.len(back)<1e-3) back=[0,0,1];
+  const end=vec.add(o.p, vec.mul(vec.norm(back),o.off));
+  const side=vec.mul(vec.norm(vec.cross(vec.sub(end,start),UP)),2.2);
+  const p1=vec.add(vec.add(start,vec.mul(vec.sub(end,start),.3)),side);
+  const p2=vec.add(vec.sub(vec.add(start,vec.mul(vec.sub(end,start),.7)),vec.mul(side,.7)),vec.mul(UP,.9));
+  travelState.P=[start,p1,p2,end];
+  travelState.t0=performance.now(); travelState.obj=o; travelState.active=true;
+  setTimeout(()=>{ if(travelState.active && performance.now()-travelState.t0>travelState.T*1000+400) finishTravel(); }, travelState.T*1000+450);
+}
+function finishTravel(){
+  const o=travelState.obj;
+  travelState.active=false; camState.override=null;
+  if(!o) return;
+  followObj=o;
+  const d=vec.sub(camState.pos,o.p); const len=clamp(vec.len(d),MINZ,MAXZ);
+  view.dist=len; view.yaw=Math.atan2(d[0],d[2]); view.pitch=Math.asin(clamp(d[1]/Math.max(vec.len(d),1e-3),-1,1));
+  flash=0;
+  select(o);
+}
+
+/* ===================== صدا (۶۰ تا ۸۰ هرتز) ===================== */
+let muted=false, ac=null;
+function hum(dur){
+  if(muted) return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==='suspended') ac.resume();
+    const t0=ac.currentTime+.05, out=ac.createGain(), lp=ac.createBiquadFilter();
+    lp.type='lowpass'; lp.frequency.value=320; lp.Q.value=.7;
+    out.gain.setValueAtTime(.0001,t0); out.gain.exponentialRampToValueAtTime(.55,t0+.8);
+    out.gain.setValueAtTime(.55,t0+dur-1); out.gain.exponentialRampToValueAtTime(.0001,t0+dur);
+    out.connect(lp); lp.connect(ac.destination);
+    const cyc=1.2;
+    for(const [det,vol] of [[0,.7],[7,.4]]){
+      const o=ac.createOscillator(), g=ac.createGain(); o.type='sine'; o.detune.value=det; g.gain.value=vol;
+      o.frequency.setValueAtTime(60,t0);
+      for(let t=t0; t<t0+dur; t+=cyc){ o.frequency.linearRampToValueAtTime(80,t+cyc/2); o.frequency.linearRampToValueAtTime(60,t+cyc); }
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0+dur+.1);
+    }
+  }catch(e){}
+}
+$('#snd').onclick=()=>{ muted=!muted; $('#snd').textContent=muted?'صدا: خاموش':'صدا: روشن'; };
+
+/* ===================== کارت اطلاعات ===================== */
+const cardEl=$('#card'), hintEl=$('#hint');
+function cardHTML(o){
+  const lines=[];
+  if(o.ly>=1e-5) lines.push(`<b>فاصله:</b> ${fa(o.ly,o.ly<1?6:2)} سال نوری`);
+  if(o.au!=null && o.au>0){ const m=o.au*8.317; lines.push(`<b>فاصله از خورشید:</b> ${fa(o.au,2)} واحد نجومی · ${m<1?fa(m*60,1)+' ثانیه':fa(m,1)+' دقیقه'} نوری`); }
+  const km = o.au!=null && o.au>0 ? o.au*1.496e8 : o.ly*9.461e12;
+  if(km>0) lines.push(`<b>معادل:</b> ${km<1e9?fa(Math.round(km))+' کیلومتر':fmtSci(km)+' کیلومتر'}`);
+  if(o.ly>=.5) lines.push(`<b>با وویجر ۱ (۱۷ کیلومتر بر ثانیه):</b> حدود ${fmtBig(o.ly*17636)} سال`);
+  const rows=[['نوع',o.type],['سیارات',o.planets],['قمرها',o.moons],['ستاره‌ها',o.stars],['کهکشان',o.gal],['تعداد کهکشان‌ها',o.galaxies],['اندازه',o.sz]]
+    .filter(r=>r[1]&&r[1]!=='—').map(r=>`<li><b>${r[0]}:</b> ${r[1]}</li>`).join('');
+  return `<span class="ctag">${o.tag}</span><h2>${o.name}</h2>
+  <div class="dist">${lines.join('<br>')}</div>
+  <ul class="meta">${rows}</ul>
+  <p class="desc">${o.desc}</p>
+  <p class="src">منبع: ${o.src||'ناسا'}</p>
+  <div class="acts"><button class="go">سفر از کرمچاله</button><button class="x">بستن</button></div>`;
+}
+function select(o){
+  selected=o;
+  if(!o){ cardEl.classList.remove('open'); hintEl.hidden=false; document.body.classList.remove('cardopen'); return; }
+  cardEl.innerHTML=cardHTML(o); cardEl.classList.add('open'); hintEl.hidden=true; document.body.classList.add('cardopen');
+  cardEl.querySelector('.go').onclick=()=>travel(o);
+  cardEl.querySelector('.x').onclick=()=>select(null);
+}
+
+/* ===================== لمس و کشیدن ===================== */
+const ptrs=new Map(); let downAt=null, pinchD=0, moved=0;
+cv.addEventListener('pointerdown',e=>{
+  if(cv.setPointerCapture) cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  downAt={x:e.clientX,y:e.clientY,t:performance.now()}; moved=0;
+  if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinchD=Math.hypot(a.x-b.x,a.y-b.y); }
+});
+cv.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId)||travelState.active) return;
+  const prev=ptrs.get(e.pointerId); ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===1){
+    const dx=e.clientX-prev.x, dy=e.clientY-prev.y; moved+=Math.abs(dx)+Math.abs(dy);
+    view.yaw-=dx*.006; view.pitch=clamp(view.pitch+dy*.006,-1.4,1.4);
+  } else if(ptrs.size===2){
+    const [a,b]=[...ptrs.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y);
+    if(pinchD>0) view.dist=clamp(view.dist*pinchD/d,MINZ,MAXZ);
+    pinchD=d; moved+=10;
+  }
+});
+function endPtr(e,tapOK){
+  const single=ptrs.size===1; ptrs.delete(e.pointerId);
+  if(tapOK&&single&&moved<10&&performance.now()-downAt.t<600&&!travelState.active) tap(e.clientX,e.clientY);
+  if(ptrs.size<2) pinchD=0;
+}
+cv.addEventListener('pointerup',e=>endPtr(e,true));
+cv.addEventListener('pointercancel',e=>{ ptrs.delete(e.pointerId); pinchD=0; });
+cv.addEventListener('wheel',e=>{ view.dist=clamp(view.dist*(1+e.deltaY*.001),MINZ,MAXZ); e.preventDefault(); },{passive:false});
+
+function tap(x,y){
+  let best=null,bd=42;
+  for(const s of screenObjs){
+    const d=Math.hypot(s.x-x,s.y-y); if(d<bd){bd=d;best=s.o;}
+  }
+  if(!best){ select(null); return; }
+  if(selected===best) travel(best); else select(best);
+}
+
+/* ===================== کنترل‌ها ===================== */
+const FILTERS=[['all','همه'],['solar','منظومه‌ی خورشیدی'],['star','ستاره‌ها و سامانه‌ها'],['galaxy','کهکشان‌ها و خوشه‌ها'],['cosmic','کیهان دور']];
+const chipsEl=$('#chips');
+FILTERS.forEach(([k,l])=>{
+  const b=document.createElement('button'); b.textContent=l; b.className='chip'+(k==='all'?' on':'');
+  b.onclick=()=>{ filter=k; chipsEl.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b)); };
+  chipsEl.appendChild(b);
+});
+$('#reset').onclick=()=>{ followObj=null; view.yaw=.7; view.pitch=.3; view.dist=15; view.tgt=[0,0,0]; select(null); };
+
+/* ===================== حلقه‌ی اصلی ===================== */
+let last=performance.now(), T=0;
+const earthObj=OBJ.find(o=>o.id==='earth'), moonObj=OBJ.find(o=>o.id==='moon');
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000); last=now; T+=dt;
+  for(const o of OBJ){
+    if(o.kind==='planet'){ const a=o.a0+T*o.spd; o.p=[Math.cos(a)*o.R,0,Math.sin(a)*o.R]; }
+  }
+  if(earthObj&&moonObj){ const a=T*3.1; moonObj.p=[earthObj.p[0]+.04*Math.cos(a),earthObj.p[1],earthObj.p[2]+.04*Math.sin(a)]; }
+
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  if(travelState.active){
+    const u=clamp((now-travelState.t0)/(travelState.T*1000),0,1);
+    const e=u<.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2;
+    const P=travelState.P;
+    camState.override={pos:bez(P,e), look:bez(P,Math.min(1,e+.06))};
+    updateCamera();
+    flash=u>.86?(u-.86)/.14:0;
+    drawBackground(); drawClouds(T); drawStars(); drawShells(); drawOrbits();
+    drawTunnel(P,e,T);
+    drawObjects();
+    const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.2,W/2,H/2,Math.max(W,H)*.7);
+    vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,`rgba(40,120,255,${.35*Math.sin(Math.PI*u)})`);
+    ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+    if(flash>0){ ctx.fillStyle=`rgba(220,245,255,${flash})`; ctx.fillRect(0,0,W,H); }
+    if(u>=1) finishTravel();
+  } else {
+    camState.override=null;
+    view.tgt=followObj?followObj.p.slice():[0,0,0];
+    updateCamera();
+    drawBackground(); drawClouds(T); drawStars(); drawShells(); drawOrbits();
+    drawObjects();
+    drawLabels();
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ===================== شروع ===================== */
+resize();
+hintEl.hidden=false;
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
